@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "scenario": "micro_uniform",
+  "seed": 42,
+  "area": {"width_m": 45, "height_m": 30},
+  "users": {
+    "count": {"mode": "density", "density_per_100m2": 1.2},
+    "distribution": {"mode": "uniform"},
+    "demand_mbps": {"mode": "uniform_int", "min": 3, "max": 8}
+  },
+  "candidates": {
+    "placement": {"mode": "grid", "spacing_m": 15},
+    "radius_m": 18,
+    "capacity_mbps": 120,
+    "cost": 1
+  }
+}
