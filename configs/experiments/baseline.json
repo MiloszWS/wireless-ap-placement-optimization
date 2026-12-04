@@ -1,0 +1,15 @@
+{
+  "name": "baseline",
+  "base_scenarios": [
+    "configs/scenarios/micro_uniform.json",
+    "configs/scenarios/micro_clustered.json"
+  ],
+  "seeds": {"start": 0, "count": 20},
+  "sweep": {},
+  "algorithms": [
+    {"name": "exact"},
+    {"name": "greedy"},
+    {"name": "hybrid", "params": {"max_iterations": 1000}}
+  ],
+  "time_limit_s": 60
+}

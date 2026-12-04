@@ -1,0 +1,15 @@
+{
+  "name": "density",
+  "base_scenario": "configs/scenarios/medium_uniform.json",
+  "seeds": {"start": 0, "count": 20},
+  "sweep": {
+    "users.count.density_per_100m2": [0.5, 1.2, 2.4],
+    "users.distribution.mode": ["uniform", "clustered"],
+    "users.distribution.cluster_count": [6]
+  },
+  "algorithms": [
+    {"name": "greedy"},
+    {"name": "hybrid", "params": {"max_iterations": 1000}}
+  ],
+  "time_limit_s": 60
+}
