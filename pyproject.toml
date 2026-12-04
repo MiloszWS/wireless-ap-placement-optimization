@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wapopt"
+version = "0.1.0"
+description = "Wireless access point placement optimization"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "matplotlib",
+]
+
+[project.optional-dependencies]
+notebook = ["jupyter", "ipywidgets"]
+dev = ["pytest", "pytest-cov", "ruff"]
+
+[project.scripts]
+wapopt = "wapopt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+minversion = "7.0"
+addopts = "-ra"
