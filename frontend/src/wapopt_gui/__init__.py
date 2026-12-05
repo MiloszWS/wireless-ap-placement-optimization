@@ -1,0 +1,1 @@
+"""Local GUI for wapopt."""
