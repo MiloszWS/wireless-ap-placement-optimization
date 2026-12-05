@@ -16,7 +16,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 
 from wapopt._io import reject_alias
-from wapopt.experiments import SUMMARY_COLUMNS
+from wapopt.experiments import SUMMARY_COLUMNS, _parse_algorithms, _read_json
 from wapopt.instance import Instance, load_instance
 from wapopt.solution import Solution
 from wapopt.validation import validate_solution
@@ -92,15 +92,15 @@ def _read_summary(path: Path) -> list[dict]:
     return rows
 
 
-def _conditions(rows: list[dict], results: Path) -> None:
+def _conditions(rows: list[dict], results: Path, experiment: dict | None = None) -> None:
     experiment_path = results / "experiment.json"
     paths = {path.stem: path for path in (results / "instances").glob("*.json")}
     if not experiment_path.exists() and not paths:
         for row in rows:
             row["_sweep"], row["_base"], row["_source"] = {}, f"m:{row['m']}", "unknown"
         return
-    experiment = (json.loads(experiment_path.read_text(encoding="utf-8"))
-                  if experiment_path.exists() else {})
+    if experiment is None:
+        experiment = _read_json(experiment_path) if experiment_path.exists() else {}
     sweep = experiment.get("sweep", {})
     keys = {row["instance_key"] for row in rows}
     conditions_path = results / "conditions.json"
@@ -229,6 +229,9 @@ def _series(rows: list[dict], x: str, y: str, ylabel: str, path: Path) -> None:
                           for value in xs]
                 ax.scatter(xs, limits, marker="x", label=f"{_label(group)} timeout limit")
     ax.set(xlabel=x, ylabel=ylabel)
+    if y in {"cost", "gap_pct"} and not ax.lines:
+        message = ("No common valid instances" if not rows else "No gap values available")
+        ax.text(0.5, 0.5, message, ha="center", va="center", transform=ax.transAxes)
     if ax.lines or ax.collections:
         ax.legend(loc="upper left", bbox_to_anchor=(1.02, 1), borderaxespad=0)
     fig.savefig(path, bbox_inches="tight")
@@ -239,10 +242,19 @@ def summarize_results(results: Path, out_dir: Path | None = None) -> list[Path]:
     """Plot medians and quartiles, common-instance costs, and failure rates."""
     results = Path(results)
     rows = _read_summary(results / "summary.csv")
-    _conditions(rows, results)
+    experiment_path = results / "experiment.json"
+    experiment = _read_json(experiment_path) if experiment_path.exists() else None
+    if experiment_path.exists():
+        if not isinstance(experiment, dict):
+            raise ValueError("experiment.json must contain an object")
+        algorithms = {name for name, _ in _parse_algorithms(experiment)}
+        if any(row["algorithm"] not in algorithms for row in rows):
+            raise ValueError("summary.csv contains an algorithm not in experiment.json")
+    else:
+        algorithms = {r["algorithm"] for r in rows}
+    _conditions(rows, results, experiment)
     out = Path(out_dir) if out_dir is not None else results / "plots"
     out.mkdir(parents=True, exist_ok=True)
-    algorithms = {r["algorithm"] for r in rows}
     valid_by_instance = {}
     for row in rows:
         if row["valid"]:
@@ -263,10 +275,12 @@ def summarize_results(results: Path, out_dir: Path | None = None) -> list[Path]:
     _series(common, "n", "gap_pct", "Gap to certified optimum (%)", paths[3])
     groups = sorted({_group(row, failure=True) for row in rows})
     fig, ax = plt.subplots(figsize=(12, max(4, len(groups) * 0.7)))
-    rates = [1 - sum(r["valid"] for r in rows if _group(r, failure=True) == group)
-             / sum(_group(r, failure=True) == group for r in rows) for group in groups]
-    ax.barh(["\n".join(textwrap.wrap(_label(group), width=65)) for group in groups], rates)
-    ax.set(xlabel="Failure rate", xlim=(0, 1))
+    counts = [sum(_group(r, failure=True) == group for r in rows) for group in groups]
+    rates = [1 - sum(r["valid"] for r in rows if _group(r, failure=True) == group) / count
+             for group, count in zip(groups, counts)]
+    labels = [f"{_label(group)} | n={count} runs" for group, count in zip(groups, counts)]
+    ax.barh(["\n".join(textwrap.wrap(label, width=65)) for label in labels], rates)
+    ax.set(xlabel="Observed failure rate (reported runs only)", xlim=(0, 1))
     fig.tight_layout()
     fig.savefig(paths[4], bbox_inches="tight")
     plt.close(fig)
