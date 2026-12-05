@@ -1,6 +1,5 @@
-"""Cost-ordered exact subset enumeration."""
+"""Exact subset search with deterministic branch-and-bound."""
 
-import heapq
 import time
 from fractions import Fraction
 
@@ -11,13 +10,52 @@ from wapopt.instance import Instance
 from wapopt.solution import AlgorithmParams, RunResult, Solution
 
 
+class _SubsetTimeout(Exception):
+    pass
+
+
+def _depth_first_subsets(candidates, deadline):
+    """Visit each subset once; send true to skip its extensions.
+
+    The yielded indices list is reused and must be copied if retained. The DFS
+    stack, path, and exact path costs require O(m) enumeration memory.
+    """
+    costs = []
+    for candidate in candidates:
+        if expired(deadline):
+            raise _SubsetTimeout
+        costs.append(Fraction(candidate.cost))
+    indices = []
+    next_indices = [0]
+    path_costs = [Fraction()]
+    while next_indices:
+        if expired(deadline):
+            raise _SubsetTimeout
+        prune = yield path_costs[-1], indices
+        if prune:
+            next_indices[-1] = len(candidates)
+        while next_indices and next_indices[-1] == len(candidates):
+            if expired(deadline):
+                raise _SubsetTimeout
+            next_indices.pop()
+            path_costs.pop()
+            if indices:
+                indices.pop()
+        if next_indices:
+            i = next_indices[-1]
+            next_indices[-1] += 1
+            indices.append(i)
+            next_indices.append(i + 1)
+            path_costs.append(path_costs[-1] + costs[i])
+
+
 def solve_exact(instance: Instance, params: AlgorithmParams = AlgorithmParams()) -> RunResult:
     start = time.perf_counter()
     deadline = deadline_for(start, params)
     stats = {"subsets_checked": 0, "subsets_pruned": 0, "assignment_nodes": 0,
              "unknown_subsets": 0}
     candidates = sorted(instance.candidates, key=lambda c: c.id)
-    if len(candidates) > params.max_candidates:
+    if params.max_candidates is not None and len(candidates) > params.max_candidates:
         stats["error"] = f"Candidate count exceeds max_candidates ({params.max_candidates})"
         return make_result(instance, "exact", params, start, "error", None, stats)
     if expired(deadline):
@@ -27,52 +65,66 @@ def solve_exact(instance: Instance, params: AlgorithmParams = AlgorithmParams())
     except _CoverageTimeout:
         return make_result(instance, "exact", params, start, "timeout", None, stats)
     original_index = {c.id: i for i, c in enumerate(instance.candidates)}
-    # Children add only larger indices, so each subset appears exactly once.
-    heap = [(Fraction(), 0, (), ())]
-    cheapest_unknown = None
-    while heap:
+    best_key = None
+    solution = None
+    best_unknown = None
+    subsets = _depth_first_subsets(candidates, deadline)
+    prune = None
+    while True:
         if expired(deadline):
-            return make_result(instance, "exact", params, start, "timeout", None, stats)
-        cost, _, _, indices = heapq.heappop(heap)
-        active = [candidates[i] for i in indices]
+            return make_result(instance, "exact", params, start, "timeout", solution, stats)
+        try:
+            cost, indices = subsets.send(prune)
+        except _SubsetTimeout:
+            return make_result(instance, "exact", params, start, "timeout", solution, stats)
+        except StopIteration:
+            break
         stats["subsets_checked"] += 1
+        # Every extension has nondecreasing cost and strictly greater size.
+        if best_key is not None and (cost, len(indices), indices) >= best_key:
+            stats["subsets_pruned"] += 1
+            prune = True
+            continue
+        prune = False
         necessary = True
         for i, user in enumerate(instance.users):
             if expired(deadline):
-                return make_result(instance, "exact", params, start, "timeout", None, stats)
-            if not any(coverage[i, original_index[c.id]]
+                return make_result(instance, "exact", params, start, "timeout",
+                                   solution, stats)
+            if not any(coverage[i, original_index[candidates[j].id]]
                        and Fraction(user.demand_mbps)
-                       <= Fraction(c.capacity_mbps) + Fraction(TOLERANCE) for c in active):
+                       <= Fraction(candidates[j].capacity_mbps) + Fraction(TOLERANCE)
+                       for j in indices):
                 necessary = False
                 break
         if necessary:
             demand = sum((Fraction(u.demand_mbps) for u in instance.users), Fraction())
-            capacity = sum((Fraction(c.capacity_mbps) + Fraction(TOLERANCE)
-                            for c in active), Fraction())
+            capacity = sum((Fraction(candidates[j].capacity_mbps) + Fraction(TOLERANCE)
+                            for j in indices), Fraction())
             necessary = demand <= capacity
         if not necessary:
             stats["subsets_pruned"] += 1
         else:
-            assignment = assign_exact(instance, frozenset(c.id for c in active),
+            assignment = assign_exact(instance, frozenset(candidates[j].id for j in indices),
                                       node_limit=params.node_limit, deadline=deadline)
             stats["assignment_nodes"] += assignment.nodes
             if assignment.status == "feasible":
-                solution = Solution([c.id for c in active], assignment.assignment)
-                status = ("timeout" if expired(deadline) else
-                          "feasible" if cheapest_unknown is not None
-                          and cheapest_unknown < cost else "optimal")
-                return make_result(instance, "exact", params, start, status, solution, stats)
-            if assignment.status == "unknown":
+                best_key = (cost, len(indices), indices.copy())
+                solution = Solution([candidates[j].id for j in indices],
+                                    assignment.assignment)
+                prune = True
+            elif assignment.status == "unknown":
                 stats["unknown_subsets"] += 1
-                if cheapest_unknown is None:
-                    cheapest_unknown = cost
-        for i in range(indices[-1] + 1 if indices else 0, len(candidates)):
-            if expired(deadline):
-                return make_result(instance, "exact", params, start, "timeout", None, stats)
-            child = (*indices, i)
-            ids = tuple(candidates[j].id for j in child)
-            child_cost = cost + Fraction(candidates[i].cost)
-            heapq.heappush(heap, (child_cost, len(child), ids, child))
-    status = "timeout" if expired(deadline) else (
-        "no_solution" if stats["unknown_subsets"] else "infeasible")
-    return make_result(instance, "exact", params, start, status, None, stats)
+                if best_unknown is None or (cost, len(indices), indices) < best_unknown:
+                    best_unknown = (cost, len(indices), indices.copy())
+        if best_key is not None and cost == best_key[0] and len(indices) >= best_key[1]:
+            prune = True
+    if expired(deadline):
+        status = "timeout"
+    elif solution is not None:
+        # "optimal" certifies cost; an equal-cost unknown may still win a tie.
+        status = ("feasible" if best_unknown is not None and best_unknown[0] < best_key[0]
+                  else "optimal")
+    else:
+        status = "no_solution" if best_unknown is not None else "infeasible"
+    return make_result(instance, "exact", params, start, status, solution, stats)

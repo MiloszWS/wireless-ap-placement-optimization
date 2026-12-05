@@ -44,7 +44,7 @@ class ValidationReport:
 class AlgorithmParams:
     time_limit_s: float | None = None
     node_limit: int | None = None
-    max_candidates: int = 20
+    max_candidates: int | None = None
     criterion: str = "users"
     max_iterations: int = 1000
     max_pair_moves: int = 1000
@@ -52,7 +52,7 @@ class AlgorithmParams:
     def __post_init__(self) -> None:
         for name in ("node_limit", "max_candidates", "max_iterations", "max_pair_moves"):
             value = getattr(self, name)
-            if value is None and name == "node_limit":
+            if value is None and name in ("node_limit", "max_candidates"):
                 continue
             if type(value) is not int or value < 0:
                 raise ValueError(f"{name} must be a nonnegative integer")
