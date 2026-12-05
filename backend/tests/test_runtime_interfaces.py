@@ -85,7 +85,9 @@ def test_experiment_sweep_resume_and_certified_gaps(tmp_path, monkeypatch):
     summary = run_experiment(path, tmp_path / "results")
     with summary.open(newline="", encoding="utf-8") as stream:
         reader = csv.DictReader(stream)
-        assert reader.fieldnames == SUMMARY_COLUMNS
+        assert reader.fieldnames == [*SUMMARY_COLUMNS,
+                                     "sweep_users.count.density_per_100m2",
+                                     "sweep_users.distribution.mode"]
         rows = list(reader)
     assert len(rows) == 16
     assert {r["distribution"] for r in rows} == {"uniform", "clustered"}
@@ -139,7 +141,7 @@ def test_plot_cost_uses_common_feasible_instances(tmp_path, monkeypatch):
         if row["instance_id"] == target and row["algorithm"] == "greedy":
             row["valid"] = "False"
     with summary.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=SUMMARY_COLUMNS)
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
     calls = []
@@ -167,7 +169,7 @@ def test_plot_keeps_distinct_sweeps_with_same_instance_id(tmp_path, monkeypatch)
         if row["instance_key"] == first and row["algorithm"] == "greedy":
             row["valid"] = "False"
     with summary.open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=SUMMARY_COLUMNS)
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
     calls = []

@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Callable, TextIO
 
@@ -15,7 +16,15 @@ def atomic_text_write(path: Path, write: Callable[[TextIO], None], *, newline=No
                                          suffix=".tmp", delete=False) as stream:
             temporary = Path(stream.name)
             write(stream)
-        os.replace(temporary, path)
+        for attempt in range(6):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError as exc:
+                # Windows readers and security scanners can briefly lock the destination.
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()

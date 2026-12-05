@@ -55,7 +55,10 @@ def _parser() -> argparse.ArgumentParser:
     experiment = command("experiment", "Run or resume an experiment")
     experiment.add_argument("--config", type=Path, required=True)
     experiment.add_argument("--out", type=Path, default=Path("results"))
-    experiment.add_argument("--resume", action="store_true")
+    resume = experiment.add_mutually_exclusive_group()
+    resume.add_argument("--resume", action="store_true")
+    resume.add_argument("--resume-dir", type=Path)
+    experiment.add_argument("--progress", choices=["jsonl"])
     summarize = command("summarize", "Plot experiment summary statistics")
     summarize.add_argument("--results", type=Path, required=True)
     summarize.add_argument("--out", type=Path)
@@ -91,7 +94,7 @@ def _load_solution(path: Path, instance):
     return solution_from_run(data, instance)
 
 
-def _execute(args: argparse.Namespace) -> int:
+def _execute(args: argparse.Namespace, *, directory_ready=None) -> int:
     if args.command == "generate":
         overrides = list(args.set)
         if args.seed is not None:
@@ -143,7 +146,18 @@ def _execute(args: argparse.Namespace) -> int:
         import matplotlib.pyplot as plt
         plt.close(figure)
     elif args.command == "experiment":
-        print(run_experiment(args.config, args.out, resume=args.resume, debug=args.debug))
+        def progress(event):
+            print(json.dumps(event, ensure_ascii=False, allow_nan=False), flush=True)
+
+        options = {}
+        if directory_ready is not None:
+            options["directory_ready"] = directory_ready
+        summary = run_experiment(args.config, args.out, resume=args.resume,
+                                 resume_dir=args.resume_dir, debug=args.debug,
+                                 progress=progress if args.progress == "jsonl" else None,
+                                 **options)
+        if not args.progress:
+            print(summary)
     else:
         import matplotlib
         matplotlib.use("Agg")
@@ -154,11 +168,25 @@ def _execute(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+def main(argv: list[str] | None = None, *, directory_ready=None) -> int:
+    raw_args = sys.argv[1:] if argv is None else argv
     try:
-        return _execute(args)
+        args = _parser().parse_args(raw_args)
+    except SystemExit as exc:
+        if (exc.code and "experiment" in raw_args
+                and ("--progress=jsonl" in raw_args
+                     or any(a == "--progress" and b == "jsonl"
+                            for a, b in zip(raw_args, raw_args[1:])))):
+            print(json.dumps({"event": "failed",
+                              "message": "Invalid command-line arguments; see stderr"}),
+                  flush=True)
+        raise
+    try:
+        return _execute(args, directory_ready=directory_ready)
     except Exception as exc:
+        if args.command == "experiment" and args.progress == "jsonl":
+            print(json.dumps({"event": "failed", "message": str(exc)},
+                             ensure_ascii=False), flush=True)
         if args.debug:
             traceback.print_exc()
         else:
