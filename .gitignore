@@ -11,8 +11,9 @@ dist/
 .coverage.*
 htmlcov/
 .ipynb_checkpoints/
-data/generated/
+data/
 results/
+frontend_settings.json
 .env
 .env.*
 !.env.example
