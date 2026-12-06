@@ -50,7 +50,7 @@ są przygotowane wcześniej, więc skrypty działają offline.
 
 ## Badanie z seminarki
 
-`study.py` zapisuje `results/study.csv`: dwie lokalizacje, trzy skale
+`study.py` zapisuje podsumowanie w `results/study.csv`: dwie lokalizacje, trzy skale
 (8/16/32 dachy i 20/60/120 użytkowników), dwa rozkłady (równomierny
 w prostokącie i trzy skupiska) oraz trzy stałe ziarna. Między rozkładami
 zmieniają się tylko pozycje użytkowników, nie dachy ani wartości popytu.
@@ -68,6 +68,19 @@ porównaniem, a przypisanie walidowane po nim. Limit wynosi 1 s na metodę.
 rozwiązanie. `no_solution` heurystyki nie dowodzi niewykonalności, a
 `skipped` oznacza pominięcie metody dokładnej. Różnica względem optimum
 jest liczona tylko tam, gdzie dla tej samej instancji udowodniono optimum.
+
+`results/study_details.json` zawiera szczegóły z tego samego przebiegu.
+Scenariusz znajdziesz po polach `location`, `size`, `distribution` i `seed`,
+a wynik w scenariuszu — po `method`.
+
+- `users`: użytkownicy według ID, z pozycjami `x_m`, `y_m` i wymaganiami `demand_mbps`.
+- `results[].assignment`: przypisanie ID użytkownika do ID obsługującego go AP.
+- `results[].active_access_points`: lista użytych AP, z ID, nazwą dachu,
+  identyfikatorem OSM, współrzędnymi, przepustowością, zasięgiem i kosztem każdego AP.
+
+Współrzędne są w metrach względem `origin_m` danej lokalizacji. Jeśli metoda
+nie zwróciła rozwiązania, `assignment` ma wartość `null`, a lista użytych AP
+jest pusta. Przy `timeout` znalezione poprawne przypisanie jest zapisywane.
 
 Pozycje i popyt użytkowników oraz parametry AP to dane symulowane.
 Każdy dach ma jeden zestaw parametrów AP (zasięg 120 m, przepustowość
